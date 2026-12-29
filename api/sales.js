@@ -2,7 +2,7 @@
 // Set SHEET_ID in Vercel: Project > Settings > Environment Variables.
 const TAB = 'Sales/Rev (Auto)';
 // Phone numbers (column C) are deliberately not requested.
-const QUERY = "select B,D,E,F,G,H where B >= date '2026-12-22' and B <= date '2026-12-31'";
+const QUERY = "select B,D,E,F,G,H,I where B >= date '2026-12-22' and B <= date '2026-12-31'";
 
 module.exports = async (req, res) => {
   const fail = (code, error) => {

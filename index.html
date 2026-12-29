@@ -82,6 +82,8 @@ const CFG = {
     {id:'junior', title:'Agents, under 6 months', who:'Agent', target:12, prizes:[18000,12000,7500],
      people:['Richal Christian','Shivendra Singh Tomar','Gaurav Kala','Preyashi Roy',{name:'Apurva Joshi',as:'Apurva'}]}
   ],
+  // Event sales, counted per person over the whole sprint: first 8 at 0.5, 9th-12th at 0.75, 13th onwards at 1.
+  eventSlabs: [{upTo: 8, each: .5}, {upTo: 12, each: .75}, {upTo: Infinity, each: 1}],
   bonusMin: 5,
   // The sheet has no BOGO column: a sale is BOGO when its Count reaches this number.
   bogoCount: plan => /ultra/i.test(plan) ? 4 : 2
@@ -90,7 +92,7 @@ const CFG = {
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const key = s => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
-const n = x => String(Math.round(x * 100) / 100);
+const n = x => String(Math.round(x * 1000) / 1000);
 const inr = x => '₹' + Math.round(x).toLocaleString('en-IN');
 const join = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
 const plural = (x, w) => n(x) + ' ' + w + (x === 1 ? '' : 's');
@@ -108,7 +110,7 @@ function parse(table) {
   const rows = table.rows.map(r => {
     const v = r.c.map(c => c ? c.v : null), d = /Date\((\d+),(\d+),(\d+)/.exec(v[0]);
     return d && {day: Math.round((Date.UTC(+d[1], +d[2], +d[3]) - START) / DAY), agent: String(v[1] || '').trim(),
-      rev: +v[2] || 0, dup: key(v[3]) === 'yes', plan: String(v[4] || ''), units: +v[5] || 0, share: 1};
+      rev: +v[2] || 0, dup: key(v[3]) === 'yes', plan: String(v[4] || ''), units: +v[5] || 0, share: 1, event: /^event/.test(key(v[6]))};
   }).filter(r => r && r.agent);
   // A sale shared by two agents is two "Yes" rows: same day, plan and amount. Together they are one order.
   rows.forEach((r, i) => {
@@ -118,6 +120,17 @@ function parse(table) {
     if (m) r.share = m.share = .5;
   });
   rows.forEach(r => r.bogo = r.units / r.share >= CFG.bogoCount(r.plan) ? r.share : 0);
+  // Each person's event sales fill the slabs in date order. Runs after BOGO, which needs the sheet's own Count.
+  const used = {};
+  rows.sort((a, b) => a.day - b.day).filter(r => r.event).forEach(r => {
+    const k = key(r.agent), from = used[k] || 0, to = used[k] = from + r.units;
+    let low = 0;
+    r.units = sum(CFG.eventSlabs, s => {
+      const part = Math.max(0, Math.min(to, s.upTo) - Math.max(from, low)) * s.each;
+      low = s.upTo;
+      return part;
+    });
+  });
   return rows;
 }
 
@@ -177,7 +190,7 @@ function render(all) {
   });
   const top = Math.max(1, ...daily.map(d => d.units));
   $('app').innerHTML = `<div class="kpis">${kpi(isToday ? `Today (${date}), sprint day` : 'Sprint day (22–31 Dec)', dayText)}${kpi('Units sold', n(sum(rows, r => r.units)))}${kpi('Orders', n(sum(rows, r => r.share)))}${kpi('Sales value', inr(sum(rows, r => r.rev)))}</div>
-${isToday ? `<p class="note" style="margin-bottom:12px">Units are for ${date} only. “To qualify” uses each person’s full sprint total.</p>` : ''}${board(groups[0])}<div class="two">${groups.slice(1).map(board).join('')}</div>
+<p class="note" style="margin-bottom:12px">${isToday ? `Units are for ${date} only. “To qualify” uses each person’s full sprint total. ` : ''}Event sales per person: first 8 count 0.5 each, 9th to 12th count 0.75, 13th onwards count 1.</p>${board(groups[0])}<div class="two">${groups.slice(1).map(board).join('')}</div>
 <h2>Bonus incentives</h2><div class="bonus">
 ${bonus(7000, 'Best Day', 'Most units sold in a single day', best.max ? `${join(best.names)}: ${plural(best.max, 'unit')}${when}` : `No agent sales${yet}`)}
 ${bonus(5000, 'Ultra Champion', `Most Ultra units, minimum ${CFG.bonusMin}`, ultra.max ? `${join(ultra.names)}: ${plural(ultra.max, 'unit')}${min(ultra)}` : `No agent has sold Ultra${yet}`)}
